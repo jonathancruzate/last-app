@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two overlapping recents cards with a jump arrow. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M0,0h108v108h-108z"
+        android:fillColor="#202124" />
+    <path
+        android:pathData="M26,20h44v54h-44z"
+        android:fillColor="#00000000"
+        android:strokeColor="#9AA0A6"
+        android:strokeWidth="5" />
+    <path
+        android:pathData="M38,34h44v54h-44z"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M49,61h17M59,52l9,9 -9,9"
+        android:fillColor="#00000000"
+        android:strokeColor="#202124"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

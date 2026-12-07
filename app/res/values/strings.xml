@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Last App</string>
+    <string name="shortcut_short">Last App</string>
+    <string name="shortcut_long">Open the last app</string>
+</resources>
