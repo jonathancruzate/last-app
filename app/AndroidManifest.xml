@@ -3,7 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools"
     package="com.jonathancruzate.lastapp">
 
-    <!-- Usage stats: the only permission. Read locally, never sent anywhere. -->
+    <!-- Usage stats: the only manifest permission. Read locally, never
+         sent anywhere. (The v0.2.1 accessibility service is a user
+         grant in Settings, not a permission; it reads no content.) -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
@@ -70,6 +72,27 @@
             <meta-data
                 android:name="android.service.quicksettings.ACTIVE_TILE"
                 android:value="true" />
+        </service>
+
+        <!--
+          v0.2.1 split engine: fires the platform split trigger
+          (GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) for the foreground app,
+          then launches the previous app into the other pane. Exists
+          because the v0.2.0 launch-options recipe is dead on One UI 9.
+          Config sets canRetrieveWindowContent=false: it reads no
+          window content, ever, and performs no gestures.
+        -->
+        <service
+            android:name=".LastAppAccessibilityService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
         </service>
 
         <!-- Quick Settings tile: open the previous app in the right split pane. -->

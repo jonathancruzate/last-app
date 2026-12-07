@@ -17,17 +17,32 @@ Package: `com.jonathancruzate.lastapp`
   jumps to the one before it (toggle between the last two apps).
 - `SplitTrampolineActivity` — (v0.2) "Last App in Right Split"
   shortcut; target via `LastApp.pickSplitTarget` (home fire = most
-  recent app; in-app fire = app before current), launched into the
-  right split pane by `LastApp.launchInRightSplit`.
+  recent app; in-app fire = app before current). Since v0.2.1 it
+  launches nothing: it stores a pending split request for the
+  accessibility service (from home it also resolves a primary via
+  `LastApp.pickSecondTarget`).
 - `LastAppSplitTileService` — (v0.2) QS tile "Last App Right Split";
-  same split launch, options bundle carried through the collapsing
-  PendingIntent (API 34+).
-- `LastApp` — UsageStats recency list + target picking, plus the
-  Split Sides right-dock recipe (`secondaryPaneOptions`: reflection
-  `setLaunchWindowingMode(4)` + right-half bounds; fallbacks:
-  adjacent flags, then plain launch). Never crash; no eligible
-  target = finish silently. NO accessibility service, ever.
-- One permission: Usage Access. No network permission at all.
+  since v0.2.1 it stores the same pending request (primary = the
+  current foreground app) and collapses the shade via the
+  trampoline's `EXTRA_COLLAPSE_ONLY` intent.
+- `LastAppAccessibilityService` — (v0.2.1) the split engine. Flow:
+  stage the primary if fired from home (poll window-state events,
+  2 s timeout) → `performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)`
+  → 800 ms settle → adjacent-flags launch of the target → clear
+  the request. Every stage logs under tag `LastApp`; any failure
+  logs its stage and aborts, user left in the current app. NO
+  full-screen fallback. Config: `canRetrieveWindowContent=false`,
+  `canPerformGestures=false`; foreground tracking is window-state
+  event metadata only. The v0.2.0 recipe (`LastApp.launchInRightSplit`:
+  reflection `setLaunchWindowingMode(4)` + bounds, adjacent, plain)
+  is retired, called by no surface — dead on One UI 9 (reflection
+  unavailable, adjacent flags a no-op with no active split
+  session).
+- `LastApp` — UsageStats recency list + target picking. Never
+  crash; no eligible target = finish silently.
+- One manifest permission: Usage Access. The split surfaces also
+  need the accessibility Settings grant (SetupActivity's "Enable
+  accessibility for split" button). No network permission at all.
 
 ## Build
 
@@ -68,19 +83,33 @@ Per the `local-android-selftest` skill: the Surface Duo
    tap again to prove the toggle back.
 6. Setup flow: set the appop to `ignore`, fire the trampoline, PASS =
    SetupActivity is the top resumed activity. Restore `allow`.
-7. Split surfaces (v0.2): open Chrome, then Calculator (Calculator =
-   current, Chrome = last). Fire the split shortcut with its exact
-   intent: `am start -a android.intent.action.MAIN -n
+7. Split surfaces (v0.2.1): first enable the accessibility service
+   via adb settings (append
+   `com.jonathancruzate.lastapp/com.jonathancruzate.lastapp.LastAppAccessibilityService`
+   to `enabled_accessibility_services`, set `accessibility_enabled 1`,
+   verify in `dumpsys accessibility` Enabled services). Open Chrome,
+   then Calculator (Calculator = current, Chrome = last). Fire the
+   split shortcut with its exact intent: `am start -a
+   android.intent.action.MAIN -n
    com.jonathancruzate.lastapp/.SplitTrampolineActivity --es flow
-   right_split`. PASS = logcat `split-shortcut ->
-   com.android.chrome [<mechanism>]` and dumpsys activity/window
-   showing Chrome in a split/secondary pane beside Calculator. Add
-   `LastAppSplitTileService` to `sysui_qs_tiles` next to the v0.1
-   tile, open Calculator then Chrome, expand QS, tap the split tile:
-   PASS = `split-tile -> com.google.android.calculator
-   [<mechanism>]` with the same pane evidence. Note the Duo's two
-   physical panels make its split semantics differ from the Fold's;
-   the Fold tap-test (Jonathan's) is decisive for true side-by-side.
+   right_split`. PASS = logcat sequence `split request stored` →
+   `toggle-split fired ... returned true` →
+   `split-shortcut -> com.android.chrome [adjacent-after-toggle]`
+   and dumpsys showing a SplitRoot with both stages populated,
+   Chrome in the secondary stage. QS tile: confirm
+   `LastAppSplitTileService` is in `sysui_qs_tiles`, open Calculator
+   then Chrome, fire with `cmd statusbar click-tile
+   com.jonathancruzate.lastapp/.LastAppSplitTileService`: PASS =
+   the same log sequence with the `split-tile` prefix and
+   Calculator in the secondary stage.
+   KNOWN LIMIT (2026-12-07): on the Duo's DUO-DE Android 16 ROM,
+   `GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN` returns false (both
+   surfaces, v0.2.1 Duo test) — that ROM's split is driven by its
+   own two-panel window policy, not the AOSP global action. A Duo
+   FAIL at the toggle stage is therefore ROM-specific evidence,
+   not proof about the Fold (where the toggle is the Split Sides
+   mechanism); surface it to Jonathan rather than treating either
+   device as decisive for the other.
 8. Regression: re-run step 4's trampoline fire once; it must still
    land on the most recent app.
 9. Disarm debug mode (`duo debug off`, read back) and record PASS/FAIL

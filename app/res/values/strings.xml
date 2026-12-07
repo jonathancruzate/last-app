@@ -5,4 +5,5 @@
     <string name="shortcut_long">Open the last app</string>
     <string name="shortcut_split_short">Right Split</string>
     <string name="shortcut_split_long">Last App in Right Split</string>
+    <string name="accessibility_service_description">Last App split helper. When you tap Right Split, it fires the system split-screen action for the app you are in, then opens your previous app beside it. It reads no window content.</string>
 </resources>

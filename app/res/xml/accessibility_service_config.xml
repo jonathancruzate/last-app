@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Last App accessibility service config (v0.2.1). The service exists
+  for one job: when a Right Split surface fires, it performs the
+  platform split trigger (GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN) for the
+  current foreground app, then launches the previous app into the
+  split's other pane. typeWindowStateChanged events supply only the
+  foreground package name. canRetrieveWindowContent is false: the
+  service cannot and does not read any window content.
+  canPerformGestures is false: it dispatches no gestures.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canPerformGestures="false"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/accessibility_service_description"
+    android:notificationTimeout="100" />

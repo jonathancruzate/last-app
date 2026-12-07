@@ -3,7 +3,7 @@
 A 1-tap shortcut that opens the last app you were using. No Recents
 screen in between.
 
-Package: `com.jonathancruzate.lastapp` · version 0.2.0 (versionCode 2) ·
+Package: `com.jonathancruzate.lastapp` · version 0.2.1 (versionCode 3) ·
 minSdk 29, targetSdk 35
 
 ## Why a custom app?
@@ -28,36 +28,44 @@ extra gesture layer, no ads, and no third-party code.
   shortcut to the home screen (ShortcutManager), and a dynamic
   shortcut + long-press app shortcut point at it too.
 - **"Last App in Right Split" shortcut (SplitTrampolineActivity,
-  v0.2).** Same target picking, but the target is launched into the
-  RIGHT split pane instead of full screen: fired from home the target
-  is the most recent real app; fired from inside an app it is the app
-  before the current one. Ships as a static + dynamic + pinnable
-  shortcut (short label "Right Split").
+  v0.2, engine replaced in v0.2.1).** Same target picking, but the
+  target is opened in the RIGHT split pane instead of full screen:
+  fired from home the target is the most recent real app; fired from
+  inside an app it is the app before the current one. Ships as a
+  static + dynamic + pinnable shortcut (short label "Right Split").
 - **Quick Settings tile "Last App Right Split"
-  (LastAppSplitTileService, v0.2).** The tile form of the same flow:
-  tapped from inside an app, the previous app opens in the right
-  split pane while the current app stays on the left.
+  (LastAppSplitTileService, v0.2, engine replaced in v0.2.1).** The
+  tile form of the same flow: tapped from inside an app, the
+  previous app opens in the right split pane while the current app
+  stays on the left.
 
-## Right Split mechanism
+## Right Split mechanism (v0.2.1)
 
-Copied from Split Sides v0.3 (`SwipeAccessibilityService` right-dock
-recipe), minus the accessibility service, which this app deliberately
-does not have:
+The v0.2.0 launch-options recipe (reflective
+`ActivityOptions.setLaunchWindowingMode` right-dock, then adjacent
+flags) is dead on One UI 9: the reflection is unavailable there and
+the adjacent flags are a no-op when no split session is already
+active, so every split launch landed full-screen (Fold8 diagnosis,
+2026-12-07). v0.2.1 replaces it with the Split Sides mechanism,
+built on a small accessibility service
+(`LastAppAccessibilityService`):
 
-1. **Right-dock:** `ActivityOptions.setLaunchWindowingMode(4)`
-   (split-screen secondary, hidden API reached by guarded
-   reflection) + `setLaunchBounds` to the right half of the real
-   display, then `startActivity(intent, bundle)`. The QS tile carries
-   the same options bundle through its collapsing `PendingIntent`
-   launch (API 34+ form).
-2. **Adjacent fallback:** `FLAG_ACTIVITY_LAUNCH_ADJACENT` |
-   `FLAG_ACTIVITY_MULTIPLE_TASK` | `LAUNCH_ADJACENT_TO_RECENT`.
-3. **Plain fallback:** a normal full-screen launch (v0.1 behavior).
+1. The shortcut or tile picks the target and stores a **pending
+   split request**; it launches nothing itself.
+2. The service creates a **real split session first**: it fires
+   `GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN`, which docks the current
+   foreground app (fired from home, it first stages the second most
+   recent app and docks that).
+3. After a short settle, it launches the target with the
+   adjacent-launch flags, which the window manager honors once a
+   split session exists, so the target lands in the other pane.
 
-Each launch logs the mechanism that actually fired
-(`split-shortcut -> <pkg> [right-dock]`, etc.). Samsung App Pairs
-cannot do this: Last App's activities are windowless trampolines, so
-there is nothing for the pair creator to dock — hence this shortcut.
+Every stage is logged (tag `LastApp`). Any failure logs its stage
+and aborts with the user left in the current app: there is
+deliberately **no silent full-screen fallback**. Samsung App Pairs
+cannot do this: Last App's activities are windowless trampolines,
+so there is nothing for the pair creator to dock — hence this
+shortcut.
 
 ## How it works
 
@@ -68,15 +76,29 @@ not excluded and still has a launch intent
 (`PackageManager.getLaunchIntentForPackage`); if a candidate has no
 launch intent, the walk continues to the next one. If nothing eligible
 is found, the trampoline finishes silently (opening Recents
-programmatically is not possible without an accessibility service,
-which this app deliberately does not use).
+programmatically is not attempted: the v0.1 surfaces stay silent
+rather than guessing).
 
-## Permission
+## Permissions and grants
 
-One permission: **Usage Access** (`PACKAGE_USAGE_STATS`), used to read
-the recency list. Without it, the trampoline opens a minimal setup
-screen with a button to `Settings.ACTION_USAGE_ACCESS_SETTINGS`.
-Usage data is read on-device only. No network, no ads, no tracking,
+One manifest permission: **Usage Access** (`PACKAGE_USAGE_STATS`),
+used to read the recency list. Without it, the trampoline opens a
+minimal setup screen with a button to
+`Settings.ACTION_USAGE_ACCESS_SETTINGS`.
+
+The Right Split surfaces additionally need the **accessibility
+grant** for `LastAppAccessibilityService` (Settings → Accessibility
+→ Installed apps → Last App → on). It is a Settings grant, not a
+manifest permission. The service's config sets
+`canRetrieveWindowContent=false` and `canPerformGestures=false`:
+it reads no window content, ever, and performs no gestures — it
+tracks which package is in the foreground from window-state event
+metadata and fires the one global split action. Without the grant,
+the split surfaces open the setup screen, whose "Enable
+accessibility for split" button jumps straight to the
+Accessibility settings page.
+
+All data is read on-device only. No network, no ads, no tracking,
 no analytics: the app has no `INTERNET` permission.
 
 ## Build
@@ -95,9 +117,18 @@ not part of this repo; `build.sh` reads it from its house location via
 
 ## Test
 
-See `docs/BUILD_NOTES.md` for the per-flow verdicts. Short version for
-v0.1.0, on the Surface Duo: launcher flow PASS, QS tile toggle PASS
-both ways, setup flow PASS. v0.2.0: built and installed on the Fold8
-(version read-back verified); the Duo split-surface tests and the
-Fold live tap-test are still owed — see the v0.2.0 build notes for
-why and what remains.
+See `docs/BUILD_NOTES.md` for the per-flow verdicts. Short version:
+v0.1.0 on the Surface Duo: launcher flow PASS, QS tile toggle PASS
+both ways, setup flow PASS. v0.2.0: Duo split shortcut PASS,
+split tile FAIL; installed on the Fold8, where Jonathan's live
+tap-test showed both split surfaces opening the target full-screen
+(the diagnosis that drove v0.2.1). v0.2.1 on the Duo: the
+pending-request plumbing PASSes end to end on both split surfaces
+and the v0.1 regression PASSes, but the split-session trigger
+(`GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN`) returns false on the Duo's
+DUO-DE Android 16 ROM, so no split session forms there — FAIL at
+the toggle stage, and per the Duo-first ship gate v0.2.1 was NOT
+installed on the Fold and NOT released. Whether the flow works on
+the Fold (where the same global action is the Split Sides
+mechanism that One UI honors) is unproven; see the v0.2.1 build
+notes for the evidence and the open design options.

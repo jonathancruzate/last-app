@@ -174,6 +174,48 @@ public final class LastApp {
         return pickTarget(ctx, headIsRealApp);
     }
 
+    /**
+     * True when the recency head (after ourselves) is an excluded
+     * package (launcher / System UI / android): the split shortcut was
+     * fired from home, so there is no foreground app to dock and the
+     * accessibility flow must stage a primary app first.
+     */
+    public static boolean splitFiredFromHome(Context ctx) {
+        for (String pkg : recencyList(ctx)) {
+            if (pkg == null || pkg.equals(ctx.getPackageName())) continue;
+            return excludedPackages(ctx).contains(pkg);
+        }
+        return false;
+    }
+
+    /**
+     * The second most recent eligible, launchable app (the one before
+     * pickTarget(ctx, false)). Used as the from-home split primary:
+     * it gets staged and docked on the left so the most recent app
+     * can land in the right pane. Null when there is no second app.
+     */
+    public static String pickSecondTarget(Context ctx) {
+        Set<String> excluded = excludedPackages(ctx);
+        PackageManager pm = ctx.getPackageManager();
+        boolean skippedFirst = false;
+        for (String pkg : recencyList(ctx)) {
+            if (pkg == null || excluded.contains(pkg)) continue;
+            Intent launch;
+            try {
+                launch = pm.getLaunchIntentForPackage(pkg);
+            } catch (Throwable t) {
+                launch = null;
+            }
+            if (launch == null) continue;
+            if (!skippedFirst) {
+                skippedFirst = true;
+                continue;
+            }
+            return pkg;
+        }
+        return null;
+    }
+
     /** WindowConfiguration.WINDOWING_MODE_SPLIT_SCREEN_SECONDARY. */
     private static final int WINDOWING_MODE_SPLIT_SCREEN_SECONDARY = 4;
     /** Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT_TO_RECENT (hidden constant). */
@@ -233,14 +275,16 @@ public final class LastApp {
     }
 
     /**
-     * Launch pkg into the RIGHT split pane, Split Sides recipe:
-     * (1) right-dock: startActivity with the secondary-pane options
-     * bundle; (2) adjacent-fallback: LAUNCH_ADJACENT flags; (3)
-     * plain-fallback: a normal full-screen launch (v0.1 behavior).
-     * Returns the mechanism that fired ("right-dock",
-     * "adjacent-fallback", "plain-fallback"), or null when there was
-     * nothing launchable. Never throws. No accessibility service is
-     * involved anywhere in this app.
+     * v0.2.0 recipe, RETIRED in v0.2.1 (kept only as the record of the
+     * dead path; no surface calls it anymore): (1) right-dock:
+     * startActivity with the secondary-pane options bundle; (2)
+     * adjacent-fallback: LAUNCH_ADJACENT flags; (3) plain-fallback: a
+     * normal full-screen launch. Proven dead on One UI 9: the
+     * setLaunchWindowingMode reflection is unavailable and the
+     * adjacent flags are a no-op without an already-active split
+     * session, so every launch landed full-screen. v0.2.1 splits via
+     * LastAppAccessibilityService instead (toggle-split first, then
+     * the adjacent launch, which works once a session exists).
      */
     public static String launchInRightSplit(Context ctx, String pkg, String source) {
         Intent launch = launchIntentFor(ctx, pkg);

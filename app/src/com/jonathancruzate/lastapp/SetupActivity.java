@@ -18,14 +18,25 @@ import android.widget.TextView;
 import java.util.Collections;
 
 /**
- * Minimal setup screen, shown only until Usage Access is granted.
- * Explains the one permission, links to its settings page, and offers
- * to pin the 1-tap home-screen shortcut. One UI style: near-black
- * background, plain rows, no narrative extras.
+ * Minimal setup screen for the app's two grants: Usage Access (all
+ * surfaces) and, since v0.2.1, the accessibility service (Right
+ * Split only: it fires the system split-screen action; it reads no
+ * window content). Links to both settings pages and offers to pin
+ * the home-screen shortcuts. One UI style: near-black background,
+ * plain rows, no narrative extras.
+ *
+ * EXTRA_FOCUS = FOCUS_ACCESSIBILITY is set when a split surface
+ * routed here because the accessibility grant is missing, so the
+ * status text leads with that state.
  */
 public class SetupActivity extends Activity {
 
+    /** Intent extra naming which missing grant brought the user here. */
+    public static final String EXTRA_FOCUS = "focus";
+    public static final String FOCUS_ACCESSIBILITY = "accessibility";
+
     private TextView status;
+    private TextView a11yStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -79,6 +90,30 @@ public class SetupActivity extends Activity {
         bp.topMargin = dp(20);
         root.addView(grant, bp);
 
+        a11yStatus = new TextView(this);
+        a11yStatus.setTextColor(Color.rgb(200, 200, 200));
+        a11yStatus.setTextSize(15);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        ap.topMargin = dp(20);
+        root.addView(a11yStatus, ap);
+
+        Button a11y = new Button(this);
+        a11y.setText("Enable accessibility for split");
+        a11y.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (Throwable t) {
+                Log.w(LastApp.TAG, "accessibility settings open failed", t);
+            }
+        });
+        LinearLayout.LayoutParams abp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        abp.topMargin = dp(8);
+        root.addView(a11y, abp);
+
         Button pin = new Button(this);
         pin.setText("Add home-screen shortcut");
         pin.setOnClickListener(v -> requestPinShortcut(trampolineShortcut()));
@@ -98,7 +133,7 @@ public class SetupActivity extends Activity {
         root.addView(pinSplit, bp3);
 
         TextView note = new TextView(this);
-        note.setText("Usage data is read on this device only. Nothing is sent anywhere.");
+        note.setText("Usage data is read on this device only. The accessibility service only fires the split-screen action and reads no window content. Nothing is sent anywhere.");
         note.setTextColor(Color.rgb(140, 140, 140));
         note.setTextSize(12);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
@@ -112,10 +147,21 @@ public class SetupActivity extends Activity {
 
     private void refreshStatus() {
         if (status == null) return;
+        boolean focusA11y = getIntent() != null
+                && FOCUS_ACCESSIBILITY.equals(getIntent().getStringExtra(EXTRA_FOCUS));
         if (LastApp.hasUsageAccess(this)) {
             status.setText("Usage Access is on. Tap the Last App icon any time to jump back to the app you were just using.");
         } else {
             status.setText("Last App needs Usage Access to see which app you used last. Turn it on for Last App in the settings page below.");
+        }
+        if (a11yStatus != null) {
+            if (LastAppAccessibilityService.isReady(this)) {
+                a11yStatus.setText("Accessibility for split is on. The Right Split shortcut and tile can split the screen.");
+            } else if (focusA11y) {
+                a11yStatus.setText("Right Split needs one more grant: turn on the Last App accessibility service. It only fires the split-screen action and reads no window content. Tap the button below, then find Last App under Installed apps and switch it on.");
+            } else {
+                a11yStatus.setText("Right Split also needs the Last App accessibility service (it fires the split-screen action; it reads no window content). Turn it on with the button below.");
+            }
         }
     }
 

@@ -17,8 +17,8 @@ ANDROID_JAR="$SDK/platforms/android-35/android.jar"
 KS="${FAMILY_KS:-$HOME/workspace/muse-device-assistance/app/keystore/musephonebridge.keystore}"
 KS_PASS_FILE="${FAMILY_KS_PASS_FILE:-$HOME/workspace/muse-device-assistance/app/keystore/keystore-password.txt}"
 KS_ALIAS="musephonebridge"
-VERSION_CODE=2
-VERSION_NAME="0.2.0"
+VERSION_CODE=3
+VERSION_NAME="0.2.1"
 PKG_PATH="com/jonathancruzate/lastapp"
 
 [ -f "$KS" ] || { echo "MISSING family keystore: $KS" >&2; exit 1; }
