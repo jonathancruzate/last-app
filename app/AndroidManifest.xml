@@ -42,6 +42,15 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- "Last App in Right Split" shortcut target: transparent trampoline. -->
+        <activity
+            android:name=".SplitTrampolineActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:launchMode="singleInstance"
+            android:theme="@style/TrampolineTheme" />
+
         <!-- Setup: only shown until Usage Access is granted. -->
         <activity
             android:name=".SetupActivity"
@@ -54,6 +63,21 @@
             android:exported="true"
             android:icon="@drawable/ic_launcher"
             android:label="Last App"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.ACTIVE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Quick Settings tile: open the previous app in the right split pane. -->
+        <service
+            android:name=".LastAppSplitTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_launcher"
+            android:label="Last App Right Split"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

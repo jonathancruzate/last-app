@@ -81,12 +81,21 @@ public class SetupActivity extends Activity {
 
         Button pin = new Button(this);
         pin.setText("Add home-screen shortcut");
-        pin.setOnClickListener(v -> requestPinShortcut());
+        pin.setOnClickListener(v -> requestPinShortcut(trampolineShortcut()));
         LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         bp2.topMargin = dp(8);
         root.addView(pin, bp2);
+
+        Button pinSplit = new Button(this);
+        pinSplit.setText("Add Right Split shortcut");
+        pinSplit.setOnClickListener(v -> requestPinShortcut(splitShortcut()));
+        LinearLayout.LayoutParams bp3 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        bp3.topMargin = dp(8);
+        root.addView(pinSplit, bp3);
 
         TextView note = new TextView(this);
         note.setText("Usage data is read on this device only. Nothing is sent anywhere.");
@@ -121,22 +130,36 @@ public class SetupActivity extends Activity {
                 .build();
     }
 
+    private ShortcutInfo splitShortcut() {
+        Intent intent = new Intent(this, SplitTrampolineActivity.class)
+                .setAction(Intent.ACTION_MAIN)
+                .putExtra(SplitTrampolineActivity.EXTRA_FLOW,
+                        SplitTrampolineActivity.FLOW_RIGHT_SPLIT);
+        return new ShortcutInfo.Builder(this, "last_app_right_split")
+                .setShortLabel("Right Split")
+                .setLongLabel("Last App in Right Split")
+                .setIcon(Icon.createWithResource(this, R.drawable.ic_launcher))
+                .setIntent(intent)
+                .build();
+    }
+
     private void publishDynamicShortcut() {
         try {
             ShortcutManager sm = getSystemService(ShortcutManager.class);
             if (sm != null) {
-                sm.setDynamicShortcuts(Collections.singletonList(trampolineShortcut()));
+                sm.setDynamicShortcuts(java.util.Arrays.asList(
+                        trampolineShortcut(), splitShortcut()));
             }
         } catch (Throwable t) {
             Log.w(LastApp.TAG, "dynamic shortcut failed", t);
         }
     }
 
-    private void requestPinShortcut() {
+    private void requestPinShortcut(ShortcutInfo info) {
         try {
             ShortcutManager sm = getSystemService(ShortcutManager.class);
             if (sm != null && Build.VERSION.SDK_INT >= 26 && sm.isRequestPinShortcutSupported()) {
-                sm.requestPinShortcut(trampolineShortcut(), null);
+                sm.requestPinShortcut(info, null);
             }
         } catch (Throwable t) {
             Log.w(LastApp.TAG, "pin shortcut failed", t);

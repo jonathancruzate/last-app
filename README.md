@@ -3,7 +3,7 @@
 A 1-tap shortcut that opens the last app you were using. No Recents
 screen in between.
 
-Package: `com.jonathancruzate.lastapp` · version 0.1.0 (versionCode 1) ·
+Package: `com.jonathancruzate.lastapp` · version 0.2.0 (versionCode 2) ·
 minSdk 29, targetSdk 35
 
 ## Why a custom app?
@@ -27,6 +27,37 @@ extra gesture layer, no ads, and no third-party code.
 - **Pinned shortcut.** The setup screen can pin the same trampoline
   shortcut to the home screen (ShortcutManager), and a dynamic
   shortcut + long-press app shortcut point at it too.
+- **"Last App in Right Split" shortcut (SplitTrampolineActivity,
+  v0.2).** Same target picking, but the target is launched into the
+  RIGHT split pane instead of full screen: fired from home the target
+  is the most recent real app; fired from inside an app it is the app
+  before the current one. Ships as a static + dynamic + pinnable
+  shortcut (short label "Right Split").
+- **Quick Settings tile "Last App Right Split"
+  (LastAppSplitTileService, v0.2).** The tile form of the same flow:
+  tapped from inside an app, the previous app opens in the right
+  split pane while the current app stays on the left.
+
+## Right Split mechanism
+
+Copied from Split Sides v0.3 (`SwipeAccessibilityService` right-dock
+recipe), minus the accessibility service, which this app deliberately
+does not have:
+
+1. **Right-dock:** `ActivityOptions.setLaunchWindowingMode(4)`
+   (split-screen secondary, hidden API reached by guarded
+   reflection) + `setLaunchBounds` to the right half of the real
+   display, then `startActivity(intent, bundle)`. The QS tile carries
+   the same options bundle through its collapsing `PendingIntent`
+   launch (API 34+ form).
+2. **Adjacent fallback:** `FLAG_ACTIVITY_LAUNCH_ADJACENT` |
+   `FLAG_ACTIVITY_MULTIPLE_TASK` | `LAUNCH_ADJACENT_TO_RECENT`.
+3. **Plain fallback:** a normal full-screen launch (v0.1 behavior).
+
+Each launch logs the mechanism that actually fired
+(`split-shortcut -> <pkg> [right-dock]`, etc.). Samsung App Pairs
+cannot do this: Last App's activities are windowless trampolines, so
+there is nothing for the pair creator to dock — hence this shortcut.
 
 ## How it works
 
@@ -66,4 +97,7 @@ not part of this repo; `build.sh` reads it from its house location via
 
 See `docs/BUILD_NOTES.md` for the per-flow verdicts. Short version for
 v0.1.0, on the Surface Duo: launcher flow PASS, QS tile toggle PASS
-both ways, setup flow PASS.
+both ways, setup flow PASS. v0.2.0: built and installed on the Fold8
+(version read-back verified); the Duo split-surface tests and the
+Fold live tap-test are still owed — see the v0.2.0 build notes for
+why and what remains.

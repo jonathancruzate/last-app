@@ -3,4 +3,6 @@
     <string name="app_name">Last App</string>
     <string name="shortcut_short">Last App</string>
     <string name="shortcut_long">Open the last app</string>
+    <string name="shortcut_split_short">Right Split</string>
+    <string name="shortcut_split_long">Last App in Right Split</string>
 </resources>

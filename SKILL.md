@@ -15,8 +15,18 @@ Package: `com.jonathancruzate.lastapp`
   System UI, `android`). Without Usage Access it opens `SetupActivity`.
 - `LastAppTileService` — QS tile; skips the current foreground app and
   jumps to the one before it (toggle between the last two apps).
-- `LastApp` — UsageStats recency list + target picking. Never crash;
-  no eligible target = finish silently.
+- `SplitTrampolineActivity` — (v0.2) "Last App in Right Split"
+  shortcut; target via `LastApp.pickSplitTarget` (home fire = most
+  recent app; in-app fire = app before current), launched into the
+  right split pane by `LastApp.launchInRightSplit`.
+- `LastAppSplitTileService` — (v0.2) QS tile "Last App Right Split";
+  same split launch, options bundle carried through the collapsing
+  PendingIntent (API 34+).
+- `LastApp` — UsageStats recency list + target picking, plus the
+  Split Sides right-dock recipe (`secondaryPaneOptions`: reflection
+  `setLaunchWindowingMode(4)` + right-half bounds; fallbacks:
+  adjacent flags, then plain launch). Never crash; no eligible
+  target = finish silently. NO accessibility service, ever.
 - One permission: Usage Access. No network permission at all.
 
 ## Build
@@ -58,7 +68,22 @@ Per the `local-android-selftest` skill: the Surface Duo
    tap again to prove the toggle back.
 6. Setup flow: set the appop to `ignore`, fire the trampoline, PASS =
    SetupActivity is the top resumed activity. Restore `allow`.
-7. Disarm debug mode (`duo debug off`, read back) and record PASS/FAIL
+7. Split surfaces (v0.2): open Chrome, then Calculator (Calculator =
+   current, Chrome = last). Fire the split shortcut with its exact
+   intent: `am start -a android.intent.action.MAIN -n
+   com.jonathancruzate.lastapp/.SplitTrampolineActivity --es flow
+   right_split`. PASS = logcat `split-shortcut ->
+   com.android.chrome [<mechanism>]` and dumpsys activity/window
+   showing Chrome in a split/secondary pane beside Calculator. Add
+   `LastAppSplitTileService` to `sysui_qs_tiles` next to the v0.1
+   tile, open Calculator then Chrome, expand QS, tap the split tile:
+   PASS = `split-tile -> com.google.android.calculator
+   [<mechanism>]` with the same pane evidence. Note the Duo's two
+   physical panels make its split semantics differ from the Fold's;
+   the Fold tap-test (Jonathan's) is decisive for true side-by-side.
+8. Regression: re-run step 4's trampoline fire once; it must still
+   land on the most recent app.
+9. Disarm debug mode (`duo debug off`, read back) and record PASS/FAIL
    per flow in `docs/BUILD_NOTES.md`.
 
 ## Ship

@@ -11,4 +11,19 @@
             android:targetPackage="com.jonathancruzate.lastapp"
             android:targetClass="com.jonathancruzate.lastapp.TrampolineActivity" />
     </shortcut>
+    <shortcut
+        android:shortcutId="last_app_right_split"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_split_short"
+        android:shortcutLongLabel="@string/shortcut_split_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.jonathancruzate.lastapp"
+            android:targetClass="com.jonathancruzate.lastapp.SplitTrampolineActivity">
+            <extra
+                android:name="flow"
+                android:value="right_split" />
+        </intent>
+    </shortcut>
 </shortcuts>

@@ -1,5 +1,6 @@
 package com.jonathancruzate.lastapp;
 
+import android.app.ActivityOptions;
 import android.app.AppOpsManager;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStats;
@@ -8,8 +9,16 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.Process;
+import android.util.DisplayMetrics;
 import android.util.Log;
+import android.view.Display;
+import android.view.WindowManager;
+
+import java.lang.reflect.Method;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -144,6 +153,128 @@ public final class LastApp {
             return pkg;
         }
         return null;
+    }
+
+    /**
+     * Target for the Right Split shortcut activity. Looks at the raw
+     * recency list head: if the newest entry (after ourselves) is an
+     * excluded package (launcher / System UI / android), the shortcut was
+     * fired from home and the target is simply the most recent real app.
+     * If the newest entry is a real app, that app is the current
+     * foreground app (the shortcut was fired from inside it, e.g. via
+     * adb or an in-app surface) and the target is the app before it.
+     */
+    public static String pickSplitTarget(Context ctx) {
+        boolean headIsRealApp = false;
+        for (String pkg : recencyList(ctx)) {
+            if (pkg == null || pkg.equals(ctx.getPackageName())) continue;
+            headIsRealApp = !excludedPackages(ctx).contains(pkg);
+            break;
+        }
+        return pickTarget(ctx, headIsRealApp);
+    }
+
+    /** WindowConfiguration.WINDOWING_MODE_SPLIT_SCREEN_SECONDARY. */
+    private static final int WINDOWING_MODE_SPLIT_SCREEN_SECONDARY = 4;
+    /** Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT_TO_RECENT (hidden constant). */
+    private static final int FLAG_LAUNCH_ADJACENT_TO_RECENT = 0x00100000;
+
+    /**
+     * ActivityOptions bundle placing a launched task in the
+     * split-screen secondary pane with bounds covering the right half
+     * of the real display. setLaunchWindowingMode is a hidden API:
+     * guarded reflection, the Split Sides / DuoPanel shape. Returns
+     * null when the reflection is unavailable. (Copied mechanism from
+     * Split Sides v0.3, SwipeAccessibilityService.secondaryPaneOptions.)
+     */
+    public static Bundle secondaryPaneOptions(Context ctx) {
+        int w = 0;
+        int h = 0;
+        try {
+            WindowManager wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
+            if (wm != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    Rect bounds = wm.getMaximumWindowMetrics().getBounds();
+                    w = bounds.width();
+                    h = bounds.height();
+                } else {
+                    DisplayMetrics dm = new DisplayMetrics();
+                    Display display = wm.getDefaultDisplay();
+                    if (display != null) {
+                        display.getRealMetrics(dm);
+                        w = dm.widthPixels;
+                        h = dm.heightPixels;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "display bounds lookup failed", t);
+        }
+        try {
+            ActivityOptions opts = ActivityOptions.makeBasic();
+            Method m = ActivityOptions.class.getMethod(
+                    "setLaunchWindowingMode", int.class);
+            m.invoke(opts, WINDOWING_MODE_SPLIT_SCREEN_SECONDARY);
+            if (w > 0 && h > 0) {
+                opts.setLaunchBounds(new Rect(w / 2, 0, w, h));
+            }
+            return opts.toBundle();
+        } catch (Throwable t) {
+            Log.w(TAG, "setLaunchWindowingMode reflection unavailable", t);
+            return null;
+        }
+    }
+
+    /** Add the adjacent-launch fallback flags to an intent, in place. */
+    public static void addAdjacentFlags(Intent launch) {
+        launch.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT
+                | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                | FLAG_LAUNCH_ADJACENT_TO_RECENT);
+    }
+
+    /**
+     * Launch pkg into the RIGHT split pane, Split Sides recipe:
+     * (1) right-dock: startActivity with the secondary-pane options
+     * bundle; (2) adjacent-fallback: LAUNCH_ADJACENT flags; (3)
+     * plain-fallback: a normal full-screen launch (v0.1 behavior).
+     * Returns the mechanism that fired ("right-dock",
+     * "adjacent-fallback", "plain-fallback"), or null when there was
+     * nothing launchable. Never throws. No accessibility service is
+     * involved anywhere in this app.
+     */
+    public static String launchInRightSplit(Context ctx, String pkg, String source) {
+        Intent launch = launchIntentFor(ctx, pkg);
+        if (launch == null) return null;
+        Bundle bundle = secondaryPaneOptions(ctx);
+        if (bundle != null) {
+            try {
+                ctx.startActivity(launch, bundle);
+                Log.i(TAG, source + " -> " + pkg + " [right-dock]");
+                return "right-dock";
+            } catch (Throwable t) {
+                Log.w(TAG, source + ": right-dock launch failed for " + pkg, t);
+            }
+        }
+        try {
+            Intent adjacent = launchIntentFor(ctx, pkg);
+            if (adjacent == null) return null;
+            addAdjacentFlags(adjacent);
+            ctx.startActivity(adjacent);
+            Log.i(TAG, source + " -> " + pkg + " [adjacent-fallback]");
+            return "adjacent-fallback";
+        } catch (Throwable t) {
+            Log.w(TAG, source + ": adjacent launch failed for " + pkg, t);
+        }
+        try {
+            Intent plain = launchIntentFor(ctx, pkg);
+            if (plain == null) return null;
+            ctx.startActivity(plain);
+            Log.i(TAG, source + " -> " + pkg + " [plain-fallback]");
+            return "plain-fallback";
+        } catch (Throwable t) {
+            Log.w(TAG, source + ": plain launch failed for " + pkg, t);
+            return null;
+        }
     }
 
     /** Launch intent for a package, with the flags needed from any context. */
