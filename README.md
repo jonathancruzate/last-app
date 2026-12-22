@@ -3,7 +3,7 @@
 A 1-tap shortcut that opens the last app you were using. No Recents
 screen in between.
 
-Package: `com.jonathancruzate.lastapp` · version 0.2.1 (versionCode 3) ·
+Package: `com.jonathancruzate.lastapp` · version 0.2.2 (versionCode 4) ·
 minSdk 29, targetSdk 35
 
 ## Why a custom app?
@@ -62,7 +62,10 @@ built on a small accessibility service
 
 Every stage is logged (tag `LastApp`). Any failure logs its stage
 and aborts with the user left in the current app: there is
-deliberately **no silent full-screen fallback**. Samsung App Pairs
+deliberately **no silent full-screen fallback** (the one v0.2.2
+exception is the optional Shizuku split retry below, which is
+still a split attempt, never a full-screen launch, and is logged
+with its lane). Samsung App Pairs
 cannot do this: Last App's activities are windowless trampolines,
 so there is nothing for the pair creator to dock — hence this
 shortcut.
@@ -79,10 +82,35 @@ is found, the trampoline finishes silently (opening Recents
 programmatically is not attempted: the v0.1 surfaces stay silent
 rather than guessing).
 
+## Optional Shizuku boost (v0.2.2)
+
+Shizuku is an optional boost tier (suite pattern: Device
+Assistance v1.57.0), never a dependency. The app works fully
+without it: absent Shizuku shows one quiet "Boost: off" line in
+Setup, with no prompt, dialog, or notification, and zero behavior
+change. When Shizuku is installed and running, Setup shows the
+boost state and, until access is granted, a one-tap button that
+only REQUESTS access; the grant itself is Jonathan's tap inside
+Shizuku. The app never grants itself access.
+
+Honest capability call for this app: recent-app launch gains
+nothing from shell privilege (Usage Access plus a normal launch
+intent already works), so that flow is untouched. The one boosted
+verb is a split-launch fallback: when the accessibility split
+toggle returns false and the boost is on, a narrow UserService
+verb (launch one named package into the split secondary pane, no
+shell or intent passthrough) retries from shell identity, logged
+as `lane=shizuku`. That retry is unproven until a device dumpsys
+shows a real split session; it does not change the Duo-first ship
+gate below.
+
 ## Permissions and grants
 
-One manifest permission: **Usage Access** (`PACKAGE_USAGE_STATS`),
-used to read the recency list. Without it, the trampoline opens a
+Manifest permissions: **Usage Access** (`PACKAGE_USAGE_STATS`),
+used to read the recency list, plus the Shizuku API permission
+(`moe.shizuku.manager.permission.API_V23`, v0.2.2), which only
+lets Shizuku hand the app its binder after Jonathan grants access
+inside Shizuku. Without Usage Access, the trampoline opens a
 minimal setup screen with a button to
 `Settings.ACTION_USAGE_ACCESS_SETTINGS`.
 
@@ -99,7 +127,13 @@ accessibility for split" button jumps straight to the
 Accessibility settings page.
 
 All data is read on-device only. No network, no ads, no tracking,
-no analytics: the app has no `INTERNET` permission.
+no analytics: the app has no `INTERNET` permission. The vendored
+Shizuku client is the official dev.rikka.shizuku 13.1.5 set
+(api/provider/aidl/shared AAR+POM vendored locally in
+`app/libs-src/`, extracted jars in `app/libs/`, both gitignored
+binary build inputs like the keystore, plus the compile-time
+androidx.annotation dependency; coordinates and SHA-256 hashes
+are in `docs/BUILD_NOTES.md` for re-fetching from Maven Central).
 
 ## Build
 
@@ -126,9 +160,16 @@ tap-test showed both split surfaces opening the target full-screen
 pending-request plumbing PASSes end to end on both split surfaces
 and the v0.1 regression PASSes, but the split-session trigger
 (`GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN`) returns false on the Duo's
-DUO-DE Android 16 ROM, so no split session forms there — FAIL at
+DUO-DE Android 16 ROM, so no split session forms there, FAIL at
 the toggle stage, and per the Duo-first ship gate v0.2.1 was NOT
 installed on the Fold and NOT released. Whether the flow works on
 the Fold (where the same global action is the Split Sides
 mechanism that One UI honors) is unproven; see the v0.2.1 build
-notes for the evidence and the open design options.
+notes for the evidence and the open design options. v0.2.2 adds
+the optional Shizuku split fallback on top of that same unproven
+base and inherits the gate: Duo regression first, no Fold install
+and no release while the split flow itself is unproven. The Duo
+has no Shizuku, so the Duo run proves the no-boost path only; the
+boosted retry and the grant flow can only be verified on a device
+with Shizuku running, which the gate currently keeps out of
+reach. See the v0.2.2 build notes.

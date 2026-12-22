@@ -17,8 +17,8 @@ ANDROID_JAR="$SDK/platforms/android-35/android.jar"
 KS="${FAMILY_KS:-$HOME/workspace/muse-device-assistance/app/keystore/musephonebridge.keystore}"
 KS_PASS_FILE="${FAMILY_KS_PASS_FILE:-$HOME/workspace/muse-device-assistance/app/keystore/keystore-password.txt}"
 KS_ALIAS="musephonebridge"
-VERSION_CODE=3
-VERSION_NAME="0.2.1"
+VERSION_CODE=4
+VERSION_NAME="0.2.2"
 PKG_PATH="com/jonathancruzate/lastapp"
 
 [ -f "$KS" ] || { echo "MISSING family keystore: $KS" >&2; exit 1; }
@@ -37,9 +37,38 @@ echo "== aapt2 compile + link =="
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   build/res.zip
 
+echo "== vendored Shizuku 13.1.5 (optional boost, v0.2.2) =="
+# House pattern (Device Assistance v1.57.0): official
+# dev.rikka.shizuku 13.1.5 AAR+POM vendored in libs-src/ (hashes in
+# docs/BUILD_NOTES.md), extracted classes.jar in libs/ (local-only
+# build input, gitignored). Extract on demand so a fresh clone
+# builds from the vendored AARs. androidx.annotation is the
+# Shizuku POM runtime dependency, compile-time only in practice.
+mkdir -p libs
+for a in api provider aidl shared; do
+  jar="libs/shizuku-$a-13.1.5.jar"
+  if [ ! -f "$jar" ]; then
+    if [ ! -f "libs-src/shizuku-$a-13.1.5.aar" ]; then
+      echo "MISSING vendored Shizuku artifact: libs-src/shizuku-$a-13.1.5.aar" >&2
+      echo "Fetch dev.rikka.shizuku:$a:13.1.5 from Maven Central; SHA-256 in docs/BUILD_NOTES.md" >&2
+      exit 1
+    fi
+    unzip -p "libs-src/shizuku-$a-13.1.5.aar" classes.jar > "$jar"
+    echo "extracted $jar"
+  fi
+done
+if [ ! -f libs/androidx-annotation-jvm-1.9.1.jar ]; then
+  if [ ! -f libs-src/androidx.annotation-jvm-1.9.1.jar ]; then
+    echo "MISSING vendored androidx.annotation jar in libs-src/" >&2; exit 1
+  fi
+  cp libs-src/androidx.annotation-jvm-1.9.1.jar libs/androidx-annotation-jvm-1.9.1.jar
+fi
+LIB_JARS="$(ls libs/*.jar)"
+LIB_CP="$(echo "$LIB_JARS" | tr '\n' ':' | sed 's/:$//')"
+
 echo "== javac =="
 find src build/gen -name "*.java" > build/sources.txt
-javac -source 11 -target 11 -cp "$ANDROID_JAR" -d build/classes @build/sources.txt
+javac -source 11 -target 11 -cp "$ANDROID_JAR:$LIB_CP" -d build/classes @build/sources.txt
 
 echo "== guard: every app class compiled non-empty =="
 CLASS_COUNT="$(find build/classes/$PKG_PATH -name '*.class' | wc -l)"
@@ -50,18 +79,32 @@ echo "app classes: $CLASS_COUNT"
 
 echo "== d8 =="
 "$BT/d8" --release --min-api 29 --lib "$ANDROID_JAR" \
-  --output build/dex $(find build/classes -name "*.class")
+  --output build/dex $(find build/classes -name "*.class") $LIB_JARS
 
-echo "== guard: dex defines every app class, references no androidx =="
+echo "== guard: dex defines every app class + Shizuku, androidx annotation only =="
 "$BT/dexdump" -f build/dex/classes.dex > build/dexdump.txt
 for cls in $(cd build/classes && find $PKG_PATH -name '*.class' | sed 's#/#.#g; s#\.class$##'); do
   case "$cls" in *\$*) continue;; esac
   grep -q "Class descriptor.*L$(echo "$cls" | tr '.' '/');" build/dexdump.txt \
     || { echo "GUARD FAIL: $cls missing from dex" >&2; exit 1; }
 done
-if grep -q "Landroidx/" build/dexdump.txt; then
-  echo "GUARD FAIL: androidx reference in dex" >&2; exit 1
+for libcls in "Lrikka/shizuku/Shizuku;" "Lrikka/shizuku/ShizukuProvider;"; do
+  grep -q "Class descriptor.*$libcls" build/dexdump.txt \
+    || { echo "GUARD FAIL: library class $libcls missing from dex" >&2; exit 1; }
+done
+# AndroidX discipline (Device Assistance pattern): defined androidx
+# classes are annotation only (compile-time, stripped or inert);
+# app classes may reference androidx/annotation only.
+if grep "Class descriptor  : 'Landroidx/" build/dexdump.txt \
+     | grep -qvE "'Landroidx/annotation/"; then
+  echo "GUARD FAIL: androidx class defined outside annotation" >&2; exit 1
 fi
+awk -v pkg="com/jonathancruzate/lastapp" '
+  /^Class #[0-9]+/ {cur=""}
+  /Class descriptor/ {cur=$0}
+  cur ~ ("L" pkg "/") && /Landroidx\// && !/Landroidx\/annotation\// {print "app ref: "$0"  <<<  "cur; bad=1}
+  END {exit bad}
+' build/dexdump.txt || { echo "GUARD FAIL: app class references androidx beyond annotation" >&2; exit 1; }
 echo "dex guards passed"
 
 echo "== package =="

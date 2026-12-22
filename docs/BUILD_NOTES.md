@@ -1,5 +1,132 @@
 # Last App — build notes
 
+## v0.2.2 (versionCode 4) — 2026-12-22
+
+Optional Shizuku boost tier (suite pattern: Device Assistance
+v1.57.0, Jonathan's "Do this for all our app suite" order). This
+build sits on top of the unproven v0.2.1 split engine and inherits
+its Duo-first ship gate unchanged: no Fold install, no release,
+while the split flow itself is unproven.
+
+- **Capability assessment (honest, per app):** recent-app launch
+  gains nothing from shell privilege. Usage Access recency plus a
+  normal launch intent already works, and binding a UserService
+  from a short-lived trampoline would add latency and a failure
+  mode, so that flow is untouched. Split launch is the one place
+  shell identity may genuinely help: the v0.2.1 engine depends on
+  `GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN`, which returns false on the
+  Duo ROM and is unproven on the Fold. A shell-identity process
+  (uid 2000) attempting the secondary-pane launch (windowing mode
+  plus adjacent flags) may be honored where an app uid is
+  ignored. That is a hypothesis, not a result.
+- **What shipped:** `ShizukuBoost` (detection installed/running/
+  granted, quiet Setup status, one-tap grant REQUEST shown only
+  when Shizuku is installed and running and ungranted, UserService
+  binding) plus `BoostUserService` with two narrow verbs (ping,
+  launch one named package into the split secondary pane; package
+  name re-validated in-process, launcher intent only, no shell,
+  argv, component, or intent passthrough, ever). In
+  `LastAppAccessibilityService.toggleStage`, a false toggle with
+  the boost on (and target not equal to the dock) retries via the
+  boosted verb on a background thread, logged
+  `[shizuku-split-after-toggle-fail] ... lane=shizuku`. Boost off
+  keeps the v0.2.1 failure behavior, now logging `boost_on=false`.
+  Absent Shizuku: one quiet "Boost: off" Setup line, no button, no
+  prompt, no nag, zero behavior change. The app never grants
+  itself access; the grant is Jonathan's tap inside Shizuku.
+- **Vendoring (house pattern):** official dev.rikka.shizuku
+  13.1.5 api/provider/aidl/shared AAR+POM vendored locally in
+  `app/libs-src/`, extracted `classes.jar` in `app/libs/` (both
+  gitignored binary build inputs, the Device Assistance pattern;
+  build.sh extracts on demand and fails with the Maven Central
+  coordinates when the vendored set is absent), plus the
+  compile-time androidx.annotation 1.9.1 jar the Shizuku POMs
+  depend on. AAR SHA-256: api
+  `4def9bde498ef8626614c2fc5db9af4749c86f16f6c33e3f5658d35e70bab59b`,
+  provider `b0f18cd9812464ec171c53cac93a819fe411718a3965c311f01eb4de265381b3`,
+  aidl `33fe7191cdd69fcb66d649264f3b0c47acb2f3d6343afc05b98dbbff6f221963`,
+  shared `4659642c9339be0a26e9c65bb8648f7ad6d8f4a465f557993ccbc78802381635`
+  (identical to the Device Assistance v1.57.0 record). Manifest:
+  `moe.shizuku.manager.permission.API_V23`,
+  `moe.shizuku.client.V3_SUPPORT` meta-data, `ShizukuProvider`
+  (authorities `com.jonathancruzate.lastapp.shizuku`,
+  INTERACT_ACROSS_USERS_FULL), queries entry for
+  `moe.shizuku.privileged.api`. No INTERNET permission, unchanged.
+- APK: `app/Last-App-0.2.2.apk`, 57,998 bytes, SHA-256
+  `e79adea011572a0f41c8df99fc4fbd2578c9a14ca09da4198cea1e596611b2ee`.
+  Build: raw toolchain lane; badging versionCode 4 / versionName
+  0.2.2, permissions PACKAGE_USAGE_STATS plus API_V23 only, dex
+  guards passed (16 app classes, Shizuku and ShizukuProvider
+  defined, AndroidX annotation only), family signing cert.
+
+### Duo test, RUN (2026-12-22, PC adb lane, Duo serial 900008402667)
+
+Device work serialized on `flock ~/workspace/.shizuku-suite-device.lock`.
+Duo debug mode armed before any adb wake (`duo_debug=on`, read
+back `set_at=1797974806975 expires_at=1798018006975
+suppressions=0`), disarmed at the end (`duo_debug=off`, read back
+`set_at=0 expires_at=0 suppressions=0`). APK copied to the PC over
+the SSH lane, SHA-256 verified on the PC as
+`e79adea011572a0f41c8df99fc4fbd2578c9a14ca09da4198cea1e596611b2ee`,
+`adb install -r` returned Success, `dumpsys package` read back
+versionCode=4, versionName=0.2.2, `queriesPackages=[moe.shizuku.privileged.api]`,
+API_V23 among requested permissions. `pm path
+moe.shizuku.privileged.api` returned empty: Shizuku is not
+installed on the Duo, so this run proves the no-boost path only.
+Usage Access read back `GET_USAGE_STATS: allow`; the
+accessibility service was already enabled from the v0.2.1 test
+and read back in `enabled_accessibility_services`. Duo display
+turned off at closeout (keyevent 223, `mWakefulness=Dozing`).
+
+- **Quiet boost status, PASS.** Setup flow (appop set to ignore,
+  trampoline fired, SetupActivity top resumed): the uiautomator
+  hierarchy shows the single line "Boost: off (Shizuku not
+  installed, optional; everything works without it)" and NO
+  "Request Shizuku access" button anywhere in the hierarchy. No
+  prompt appeared. Appop restored to allow and read back.
+- **Split shortcut, no-boost behavior PASS, split itself still
+  FAIL at the known toggle stage.** After waking the Duo (the
+  first attempt ran with the display asleep and stale foreground
+  tracking, failing at the pick stage; discarded and re-run
+  awake): Chrome, then Calculator, then the exact split intent.
+  Logcat 16:28:56: `split request stored,
+  target=com.android.chrome, primary=(foreground)`, then
+  `toggle-split fired for dock=com.google.android.calculator,
+  returned false`, then `split flow FAILED at stage toggle:
+  GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN returned false
+  (boost_on=false)`. Identical to v0.2.1, with the boost state
+  now named in the failure. No fallback was attempted, no
+  full-screen launch happened.
+- **Split QS tile, same.** `cmd statusbar click-tile` at 16:29:06
+  produced the same three lines with the `split-tile` prefix and
+  `boost_on=false`.
+- **v0.1 regression, PASS.** Chrome, then Calculator, then Home,
+  then the trampoline: logcat `trampoline ->
+  com.google.android.calculator`, topResumedActivity =
+  Calculator.
+
+**Verdict:** v0.2.2 changes nothing when Shizuku is absent, which
+is the required no-boost behavior, and the quiet status surface
+works. The boosted split retry, the one-tap grant request, and
+grant verification are all UNPROVEN: the Duo has no Shizuku, and
+the only Shizuku device is the Fold, which the Duo-first ship
+gate keeps this unproven split build off. No Fold install, no
+v0.2.2 release. Next proof step, when Jonathan lifts or excepts
+the gate: install on the Fold, grant access inside Shizuku from
+the Setup button, fire both split surfaces, and require a
+dumpsys SplitRoot with the target in the secondary stage before
+calling the boosted lane working.
+
+### GitHub
+
+Source pushed to `jonathancruzate/last-app` main with the
+unproven status documented (this section); no v0.2.2 release was
+published, per the gate. Release handoff, owed only if and when
+the gate lifts: create release v0.2.2 with
+`app/Last-App-0.2.2.apk` attached, SHA-256
+`e79adea011572a0f41c8df99fc4fbd2578c9a14ca09da4198cea1e596611b2ee`
+must match the local build.
+
 ## v0.2.1 (versionCode 3) — 2026-12-07
 
 New split engine, replacing the dead v0.2.0 recipe:

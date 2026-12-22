@@ -3,3 +3,5 @@ app/build/
 *.idsig
 keystore/
 *.keystore
+app/libs/
+app/libs-src/

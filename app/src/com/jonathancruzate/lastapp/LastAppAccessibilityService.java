@@ -308,7 +308,21 @@ public final class LastAppAccessibilityService extends AccessibilityService {
         Log.i(LastApp.TAG, source + ": toggle-split fired for dock="
                 + (dock != null ? dock : "(unknown foreground)") + ", returned " + ok);
         if (!ok) {
-            fail(source, "toggle", "GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN returned false");
+            // v0.2.2 optional Shizuku boost: when the toggle fails
+            // and the boost is on, try the shell-identity split
+            // launch as a fallback. Boost off (or the single-app
+            // chooser case, where target is the dock itself) keeps
+            // the v0.2.1 failure exactly. The boosted attempt is
+            // logged with its lane and proves nothing until a
+            // device dumpsys shows a real split session.
+            if (!target.equals(primary) && !target.equals(dock)
+                    && ShizukuBoost.boostOn(this)) {
+                boostedSplitStage(target, source);
+                return;
+            }
+            fail(source, "toggle",
+                    "GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN returned false"
+                            + " (boost_on=" + ShizukuBoost.boostOn(this) + ")");
             return;
         }
         if (target.equals(primary)) {
@@ -321,6 +335,33 @@ public final class LastAppAccessibilityService extends AccessibilityService {
             return;
         }
         handler.postDelayed(() -> launchStage(target, source), SETTLE_MS);
+    }
+
+    /**
+     * v0.2.2 boost fallback stage: the accessibility toggle
+     * returned false, so ask the Shizuku UserService (shell
+     * identity) to launch the target into the secondary pane.
+     * Binding can block for seconds, so this runs off the main
+     * thread and finishes the flow back on the handler.
+     */
+    private void boostedSplitStage(final String target, final String source) {
+        Log.i(LastApp.TAG, source + ": toggle failed, trying Shizuku "
+                + "split launch for " + target + " [lane=shizuku]");
+        new Thread(() -> {
+            String detail = ShizukuBoost.launchSplit(this, target);
+            handler.post(() -> {
+                if (detail != null && detail.startsWith("ok:")) {
+                    Log.i(LastApp.TAG, source + " -> " + target
+                            + " [shizuku-split-after-toggle-fail] "
+                            + detail.substring(3) + " lane=shizuku");
+                    finishFlow();
+                } else {
+                    fail(source, "toggle+shizuku",
+                            "toggle returned false and boosted split "
+                                    + "launch failed: " + detail);
+                }
+            });
+        }, "lastapp-boost").start();
     }
 
     /** Stage 3: launch the target adjacent, into the right pane. */

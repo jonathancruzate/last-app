@@ -40,9 +40,32 @@ Package: `com.jonathancruzate.lastapp`
   session).
 - `LastApp` — UsageStats recency list + target picking. Never
   crash; no eligible target = finish silently.
-- One manifest permission: Usage Access. The split surfaces also
-  need the accessibility Settings grant (SetupActivity's "Enable
-  accessibility for split" button). No network permission at all.
+- Manifest permissions: Usage Access plus, since v0.2.2, the
+  Shizuku API permission (optional boost, below). The split
+  surfaces also need the accessibility Settings grant
+  (SetupActivity's "Enable accessibility for split" button). No
+  network permission at all.
+- `ShizukuBoost` + `BoostUserService` (v0.2.2, suite pattern from
+  Device Assistance v1.57.0): optional boost tier, never a
+  dependency. Detection (installed/running/granted), quiet Setup
+  status line, one-tap grant REQUEST button shown only when
+  Shizuku is installed and running and ungranted; the app never
+  grants itself, never nags, and absent Shizuku changes nothing.
+  Capability call: recent-app launch gains nothing from shell
+  privilege and is untouched. The one boosted verb is a
+  split-launch fallback: in `LastAppAccessibilityService`
+  toggleStage, when `GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN` returns
+  false and the boost is on (and target is not the dock), a
+  narrow UserService verb launches the target package into the
+  secondary pane from shell identity (package name re-validated
+  in-process, launcher intent only, no shell/argv/intent
+  passthrough), logged `lane=shizuku`. Boost off keeps the v0.2.1
+  failure byte-identical in behavior. The boosted retry is
+  UNPROVEN until a device dumpsys shows a real split; do not
+  describe it as working, and it does not lift the Duo-first
+  gate: no Fold install, no release while split is unproven. The
+  Duo has no Shizuku, so Duo tests prove the no-boost path only;
+  grant verification needs a Shizuku device the gate allows.
 
 ## Build
 
@@ -53,8 +76,13 @@ cd ~/workspace/last-app/app && ./build.sh
 Raw toolchain (aapt2 + javac + d8 + apksigner, build-tools 35.0.0,
 android-35, JDK 21), family signing cert via `FAMILY_KS` /
 `FAMILY_KS_PASS_FILE`. Bump VERSION_CODE / VERSION_NAME in `build.sh`
-per release. The build guards fail loudly if any app class is missing
-from the dex or any AndroidX reference sneaks in.
+per release. Vendored official dev.rikka.shizuku 13.1.5 AAR+POM
+locally in `app/libs-src/`, extracted jars in `app/libs/` (both
+gitignored binary build inputs; hashes and Maven Central
+coordinates in BUILD_NOTES, build.sh extracts on demand), plus
+the compile-time androidx.annotation jar. The build guards fail loudly
+if any app class or the Shizuku/ShizukuProvider classes are missing
+from the dex, or any AndroidX class beyond annotation sneaks in.
 
 ## Test (Duo first, always)
 
@@ -112,8 +140,21 @@ Per the `local-android-selftest` skill: the Surface Duo
    device as decisive for the other.
 8. Regression: re-run step 4's trampoline fire once; it must still
    land on the most recent app.
-9. Disarm debug mode (`duo debug off`, read back) and record PASS/FAIL
-   per flow in `docs/BUILD_NOTES.md`.
+9. Boost checks (v0.2.2): on the Duo (no Shizuku) open SetupActivity
+   directly (`am start -n com.jonathancruzate.lastapp/.SetupActivity`,
+   it is not exported, so use `run-as` or temporarily fire a surface
+   that routes there; if neither works, screenshot the setup flow
+   from step 6) and confirm the quiet "Boost: off (Shizuku not
+   installed...)" line with NO request button and no prompt. The
+   split flows must fail at the toggle stage exactly as v0.2.1,
+   with `boost_on=false` in the failure log. Grant verification
+   happens only on a device with Shizuku running that the ship
+   gate allows installing on; never self-grant, never install
+   Shizuku on the Duo to force it.
+10. Disarm debug mode (`duo debug off`, read back), turn the Duo
+    display off (keyevent 223, verified), and record PASS/FAIL
+    per flow in `docs/BUILD_NOTES.md`. Serialize device work with
+    `flock ~/workspace/.shizuku-suite-device.lock`.
 
 ## Ship
 

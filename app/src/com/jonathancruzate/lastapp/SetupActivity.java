@@ -37,6 +37,8 @@ public class SetupActivity extends Activity {
 
     private TextView status;
     private TextView a11yStatus;
+    private TextView boostStatus;
+    private Button boostButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -132,8 +134,37 @@ public class SetupActivity extends Activity {
         bp3.topMargin = dp(8);
         root.addView(pinSplit, bp3);
 
+        // v0.2.2 quiet optional-boost section: one status line,
+        // plus a one-tap grant REQUEST button that only exists
+        // when Shizuku is installed and running and access is not
+        // yet granted. Absent Shizuku shows no button and asks for
+        // nothing; the app never grants itself access.
+        boostStatus = new TextView(this);
+        boostStatus.setTextColor(Color.rgb(200, 200, 200));
+        boostStatus.setTextSize(15);
+        LinearLayout.LayoutParams bsp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        bsp.topMargin = dp(20);
+        root.addView(boostStatus, bsp);
+
+        boostButton = new Button(this);
+        boostButton.setText("Request Shizuku access (optional)");
+        boostButton.setVisibility(android.view.View.GONE);
+        boostButton.setOnClickListener(v -> {
+            String err = ShizukuBoost.requestPermission(this);
+            Log.i(LastApp.TAG, "setup: shizuku request -> "
+                    + (err == null ? "sent" : err));
+            refreshStatus();
+        });
+        LinearLayout.LayoutParams bbp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        bbp.topMargin = dp(8);
+        root.addView(boostButton, bbp);
+
         TextView note = new TextView(this);
-        note.setText("Usage data is read on this device only. The accessibility service only fires the split-screen action and reads no window content. Nothing is sent anywhere.");
+        note.setText("Usage data is read on this device only. The accessibility service only fires the split-screen action and reads no window content. The optional Shizuku boost, when granted, only retries a failed split launch. Nothing is sent anywhere.");
         note.setTextColor(Color.rgb(140, 140, 140));
         note.setTextSize(12);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
@@ -162,6 +193,15 @@ public class SetupActivity extends Activity {
             } else {
                 a11yStatus.setText("Right Split also needs the Last App accessibility service (it fires the split-screen action; it reads no window content). Turn it on with the button below.");
             }
+        }
+        if (boostStatus != null) {
+            boostStatus.setText(ShizukuBoost.uiState(this));
+        }
+        if (boostButton != null) {
+            ShizukuBoost.State bs = ShizukuBoost.state(this);
+            boolean show = bs.installed && bs.running && !bs.granted;
+            boostButton.setVisibility(show
+                    ? android.view.View.VISIBLE : android.view.View.GONE);
         }
     }
 
